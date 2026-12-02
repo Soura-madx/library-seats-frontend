@@ -182,11 +182,7 @@ export default function OwnerDashboard() {
         ) : (
           <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-5 md:grid-cols-6">
             {seats.map((seat) => (
-              <SeatBox
-                key={seat._id}
-                seat={seat}
-                onClick={() => setSelected(seat)}
-              />
+              <SeatBox key={seat._id} seat={seat} filter={filter} onClick={() => setSelected(seat)} />
             ))}
           </div>
         )}
