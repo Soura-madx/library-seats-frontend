@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Loader2, Plus, Trash2 } from 'lucide-react';
 import { api } from '../api.js';
 
+const NEW_OFFER = { label: '', type: 'percent', value: 10, hours: 0, min_months: 1, new_only: false };
+
 export default function Settings() {
-  const [f, setF] = useState({ name: '', upi_id: '', total_seats: '', registration_fee: 0, registration_discount: 0 });
+  const [f, setF] = useState({ name: '', upi_id: '', total_seats: '', registration_fee: 0 });
   const [plans, setPlans] = useState([]);
   const [offers, setOffers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -17,7 +19,6 @@ export default function Settings() {
       upi_id: library.upi_id || '',
       total_seats: library.total_seats,
       registration_fee: library.registration_fee || 0,
-      registration_discount: library.registration_discount || 0,
     });
     setPlans(library.slot_plans || []);
     setOffers(library.offers || []);
@@ -46,10 +47,14 @@ export default function Settings() {
           upi_id: f.upi_id,
           total_seats: Number(f.total_seats),
           registration_fee: Number(f.registration_fee || 0),
-          registration_discount: Number(f.registration_discount || 0),
           slot_plans: plans.map((p) => ({ hours: Number(p.hours), monthly_fee: Number(p.monthly_fee || 0) })),
           offers: offers.map((o) => ({
-            label: o.label, hours: Number(o.hours || 0), months: Number(o.months), percent: Number(o.percent),
+            label: o.label,
+            type: o.type,
+            value: Number(o.value || 0),
+            hours: Number(o.hours || 0),
+            min_months: Number(o.min_months || 1),
+            new_only: !!o.new_only,
           })),
         },
       });
@@ -120,47 +125,57 @@ export default function Settings() {
 
             <div className="card space-y-3">
               <div>
-                <h2 className="font-semibold">Offers / Discount</h2>
-                <p className="text-xs text-slate-500">Jaise: 12 ghante, 3 mahine, 33% off. Ghante 0 = sab plans par.</p>
+                <h2 className="font-semibold">Offers</h2>
+                <p className="text-xs text-slate-500">
+                  Naam aur price rakho. Jaise: "New Registration" = ₹100 off (sirf naye student par), ya "Quarterly" = 12 hrs, 3 mahine, 33% off.
+                </p>
               </div>
               {offers.map((o, i) => (
                 <div key={i} className="space-y-2 rounded-lg bg-slate-50 p-2">
-                  <input className="input" placeholder="Naam (jaise Quarterly offer)" value={o.label} onChange={(e) => updOffer(i, { label: e.target.value })} />
-                  <div className="flex items-end gap-2">
-                    <div className="flex-1">
-                      <label className="label">Ghante</label>
-                      <input className="input" type="number" min="0" max="24" value={o.hours} onChange={(e) => updOffer(i, { hours: e.target.value })} />
-                    </div>
-                    <div className="flex-1">
-                      <label className="label">Mahine (kam se kam)</label>
-                      <input className="input" type="number" min="1" value={o.months} onChange={(e) => updOffer(i, { months: e.target.value })} />
-                    </div>
-                    <div className="flex-1">
-                      <label className="label">Off (%)</label>
-                      <input className="input" type="number" min="0" max="100" value={o.percent} onChange={(e) => updOffer(i, { percent: e.target.value })} />
-                    </div>
+                  <div className="flex gap-2">
+                    <input className="input" placeholder="Offer ka naam" value={o.label} onChange={(e) => updOffer(i, { label: e.target.value })} />
                     <button type="button" onClick={() => setOffers((x) => x.filter((_, j) => j !== i))} className="btn btn-red px-2.5">
                       <Trash2 size={16} />
                     </button>
                   </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="label">Type</label>
+                      <select className="input" value={o.type} onChange={(e) => updOffer(i, { type: e.target.value })}>
+                        <option value="percent">% off</option>
+                        <option value="flat">₹ off</option>
+                        <option value="fixed">Fixed price (₹)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="label">{o.type === 'percent' ? 'Percent' : 'Amount (₹)'}</label>
+                      <input className="input" type="number" min="0" value={o.value} onChange={(e) => updOffer(i, { value: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className="label">Slot ghante (0 = sab)</label>
+                      <input className="input" type="number" min="0" max="24" value={o.hours} onChange={(e) => updOffer(i, { hours: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className="label">Kam se kam mahine</label>
+                      <input className="input" type="number" min="1" value={o.min_months} onChange={(e) => updOffer(i, { min_months: e.target.value })} />
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={!!o.new_only} onChange={(e) => updOffer(i, { new_only: e.target.checked })} />
+                    Sirf naye registration par
+                  </label>
                 </div>
               ))}
-              <button type="button" onClick={() => setOffers((x) => [...x, { label: '', hours: 0, months: 3, percent: 10 }])} className="btn btn-ghost w-full">
+              <button type="button" onClick={() => setOffers((x) => [...x, { ...NEW_OFFER }])} className="btn btn-ghost w-full">
                 <Plus size={16} /> Offer add karo
               </button>
             </div>
 
             <div className="card space-y-3">
               <h2 className="font-semibold">Naya Registration</h2>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="label">Registration fee (₹)</label>
-                  <input className="input" type="number" min="0" value={f.registration_fee} onChange={(e) => setF({ ...f, registration_fee: e.target.value })} />
-                </div>
-                <div>
-                  <label className="label">Registration off (₹)</label>
-                  <input className="input" type="number" min="0" value={f.registration_discount} onChange={(e) => setF({ ...f, registration_discount: e.target.value })} />
-                </div>
+              <div>
+                <label className="label">Registration fee (₹)</label>
+                <input className="input" type="number" min="0" value={f.registration_fee} onChange={(e) => setF({ ...f, registration_fee: e.target.value })} />
               </div>
             </div>
 

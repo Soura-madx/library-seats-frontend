@@ -48,20 +48,46 @@ export function freeStarts(hours, duration) {
   return out;
 }
 
-export function bestOffer(offers = [], hours, months) {
-  return (
-    offers
-      .filter((o) => (o.hours === 0 || o.hours === hours) && months >= o.months)
-      .sort((a, b) => b.percent - a.percent)[0] || null
-  );
+
+
+export const offerText = (o) =>
+  o.type === 'percent' ? `${o.value}% off` : o.type === 'flat' ? `₹${o.value} off` : `₹${o.value} fixed`;
+
+// Is slot/mahine/registration ke liye jo offers lagu hote hain
+export function applicableOffers(offers = [], { hours, months, isNew }) {
+  return offers
+    .map((offer, index) => ({ offer, index }))
+    .filter(
+      ({ offer: o }) =>
+        (!o.hours || o.hours === hours) && months >= (o.min_months || 1) && (!o.new_only || isNew)
+    );
 }
 
-// final = monthly x months - percent% (+ registration fee - registration discount, naye student par)
-export function computeFee({ monthly, months, percent, isNew, regFee, regDiscount }) {
-  const base = Number(monthly || 0) * months;
-  const afterPct = base - (base * Number(percent || 0)) / 100;
-  const reg = isNew ? Number(regFee || 0) - Number(regDiscount || 0) : 0;
-  return Math.max(Math.round(afterPct + reg), 0);
+// percent: plan fee par | flat: total me se minus | fixed: plan fee ki jagah pakka price
+export function priceWith({ monthly, months, offer, isNew, regFee }) {
+  const plan = Number(monthly || 0) * months;
+  const reg = isNew ? Number(regFee || 0) : 0;
+  let total = plan + reg;
+  if (offer) {
+    if (offer.type === 'percent') total = plan - (plan * offer.value) / 100 + reg;
+    else if (offer.type === 'flat') total = plan + reg - offer.value;
+    else if (offer.type === 'fixed') total = offer.value + reg;
+  }
+  total = Math.max(Math.round(total), 0);
+  return { total, discount: Math.max(plan + reg - total, 0) };
+}
+
+// Sabse sasta offer ka index (-1 = koi nahi)
+export function bestOfferIndex(offers, ctx) {
+  const list = applicableOffers(offers, ctx);
+  if (!list.length) return -1;
+  let best = list[0];
+  let bestTotal = priceWith({ ...ctx, offer: best.offer }).total;
+  list.slice(1).forEach((c) => {
+    const t = priceWith({ ...ctx, offer: c.offer }).total;
+    if (t < bestTotal) { best = c; bestTotal = t; }
+  });
+  return best.index;
 }
 
 export function reminderLink(student, library) {

@@ -74,12 +74,16 @@ export default function Payments() {
                     </div>
                     <div className="text-right">
                       <p className="font-bold">{inr(p.amount)}</p>
-                      <span
+                                            <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                          p.type === 'admission' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                          p.type === 'admission'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : p.type === 'renewal'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-indigo-100 text-indigo-700'
                         }`}
                       >
-                        {p.type === 'admission' ? 'Admission' : 'Renewal'}
+                        {p.type === 'admission' ? 'Admission' : p.type === 'renewal' ? 'Renewal' : 'Shift change'}
                       </span>
                     </div>
                   </div>

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { X, MessageCircle, RefreshCw, LogOut, UserPlus, Loader2 } from 'lucide-react';
+import { X, MessageCircle, RefreshCw, LogOut, UserPlus, Loader2, ArrowLeftRight } from 'lucide-react';
 import { api } from '../api.js';
 import {
-  addMonthsInput, bestOffer, computeFee, fmtDate, fmtHour, freeStarts,
-  reminderLink, slotLabel, statusText, todayInput,
+  addMonthsInput, applicableOffers, bestOfferIndex, fmtDate, fmtHour, freeStarts,
+  offerText, priceWith, reminderLink, slotLabel, statusText, todayInput,
 } from '../utils.js';
 
 const BADGE = {
@@ -13,6 +13,12 @@ const BADGE = {
 };
 const SEG = { active: 'bg-emerald-500', expiring: 'bg-amber-400', expired: 'bg-red-500' };
 const MONTHS = [1, 2, 3, 6, 12];
+
+const planOptions = (library) => {
+  const h = (library.slot_plans || []).map((p) => p.hours);
+  return h.length ? h : [4, 6, 12, 24];
+};
+const monthlyFor = (library, d) => (library.slot_plans || []).find((p) => p.hours === d)?.monthly_fee || 0;
 
 function HourBar({ hours }) {
   return (
@@ -29,23 +35,38 @@ function HourBar({ hours }) {
   );
 }
 
-function RenewPanel({ student, library, onUpdate, onDone, setMsg }) {
-  const plan = (library.slot_plans || []).find((p) => p.hours === student.duration_hours);
-  const monthly = plan?.monthly_fee || Math.round(student.fee_amount / (student.plan_months || 1));
+function OfferSelect({ options, value, onChange }) {
+  return (
+    <div>
+      <label className="label">Offer</label>
+      <select className="input" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        <option value={-1}>Koi offer nahi</option>
+        {options.map(({ offer, index }) => (
+          <option key={index} value={index}>{offer.label} ({offerText(offer)})</option>
+        ))}
+      </select>
+    </div>
+  );
+}
 
-  const calc = (m) => {
-    const offer = bestOffer(library.offers, student.duration_hours, m);
-    const percent = offer ? offer.percent : 0;
-    return { offer, amount: computeFee({ monthly, months: m, percent }) };
+function RenewPanel({ student, library, onUpdate, onDone, setMsg }) {
+  const planFee = monthlyFor(library, student.duration_hours);
+  const monthly = planFee || Math.round(student.fee_amount / (student.plan_months || 1));
+  const ctx = (m) => ({ hours: student.duration_hours, months: m, isNew: false, monthly, regFee: 0 });
+
+  const auto = (m) => {
+    const idx = bestOfferIndex(library.offers, ctx(m));
+    const offer = idx >= 0 ? library.offers[idx] : null;
+    return { offerIdx: idx, amount: String(priceWith({ ...ctx(m), offer }).total) };
   };
 
   const [months, setMonths] = useState(1);
-  const [amount, setAmount] = useState(String(calc(1).amount));
+  const [st, setSt] = useState(() => auto(1));
   const [busy, setBusy] = useState(false);
-  const offer = calc(months).offer;
+  const options = applicableOffers(library.offers, ctx(months));
 
   const confirm = async () => {
-    const amt = Number(amount);
+    const amt = Number(st.amount);
     if (!Number.isFinite(amt) || amt < 0) return setMsg({ type: 'err', text: 'Amount galat hai' });
     setBusy(true);
     try {
@@ -70,24 +91,25 @@ function RenewPanel({ student, library, onUpdate, onDone, setMsg }) {
           <select
             className="input"
             value={months}
-            onChange={(e) => {
-              const m = Number(e.target.value);
-              setMonths(m);
-              setAmount(String(calc(m).amount));
-            }}
+            onChange={(e) => { const m = Number(e.target.value); setMonths(m); setSt(auto(m)); }}
           >
             {MONTHS.map((m) => <option key={m} value={m}>{m} mahine</option>)}
           </select>
         </div>
         <div>
           <label className="label">Amount (₹)</label>
-          <input className="input" type="number" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <input className="input" type="number" min="0" value={st.amount} onChange={(e) => setSt({ ...st, amount: e.target.value })} />
         </div>
       </div>
-      {offer && (
-        <p className="text-xs font-medium text-emerald-700">
-          Offer lag gaya: {offer.percent}% off {offer.label && `(${offer.label})`}
-        </p>
+      {options.length > 0 && (
+        <OfferSelect
+          options={options}
+          value={st.offerIdx}
+          onChange={(idx) => {
+            const offer = idx >= 0 ? library.offers[idx] : null;
+            setSt({ offerIdx: idx, amount: String(priceWith({ ...ctx(months), offer }).total) });
+          }}
+        />
       )}
       <button onClick={confirm} disabled={busy} className="btn btn-primary w-full">
         {busy && <Loader2 size={16} className="animate-spin" />} Renew karo
@@ -96,9 +118,103 @@ function RenewPanel({ student, library, onUpdate, onDone, setMsg }) {
   );
 }
 
-function Occupant({ student, library, onUpdate, setMsg }) {
+function ChangeShiftPanel({ student, hours, library, onUpdate, onDone, setMsg }) {
+  // Student ke apne ghante khaali maano, taaki wo khud se conflict na kare
+  const own = hours.map((h) => (h && h.student_id === String(student._id) ? null : h));
+  const options = [...new Set([...planOptions(library), student.duration_hours])].sort((a, b) => a - b);
+
+  const suggestFee = (d) => {
+    const m = monthlyFor(library, d);
+    return m > 0 ? m * (student.plan_months || 1) : student.fee_amount;
+  };
+
+  const [duration, setDuration] = useState(student.duration_hours);
+  const [start, setStart] = useState(student.start_hour);
+  const [fee, setFee] = useState(String(student.fee_amount));
+  const [extra, setExtra] = useState('');
   const [busy, setBusy] = useState(false);
-  const [renewing, setRenewing] = useState(false);
+
+  const starts = freeStarts(own, duration);
+
+  const confirm = async () => {
+    if (starts.length === 0) return setMsg({ type: 'err', text: 'Is slot ke liye time khaali nahi hai' });
+    setBusy(true);
+    try {
+      const res = await api(`/students/${student._id}/change-shift`, {
+        method: 'POST',
+        role: 'owner',
+        body: {
+          start_hour: duration >= 24 ? 0 : start,
+          duration_hours: duration,
+          fee_amount: Number(fee),
+          extra_amount: Number(extra || 0),
+        },
+      });
+      onUpdate(res.seat);
+      setMsg({ type: 'ok', text: `${student.name} ka shift badal gaya` });
+      onDone();
+    } catch (e) {
+      setMsg({ type: 'err', text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 space-y-2 rounded-lg bg-amber-50 p-3">
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="label">Naya slot</label>
+          <select
+            className="input"
+            value={duration}
+            onChange={(e) => {
+              const d = Number(e.target.value);
+              const s = freeStarts(own, d);
+              setDuration(d);
+              setStart(s.includes(start) ? start : s[0]);
+              setFee(String(suggestFee(d)));
+            }}
+          >
+            {options.map((h) => (
+              <option key={h} value={h} disabled={freeStarts(own, h).length === 0}>{h} hrs</option>
+            ))}
+          </select>
+        </div>
+        {duration < 24 && (
+          <div>
+            <label className="label">Time</label>
+            <select className="input" value={start} onChange={(e) => setStart(Number(e.target.value))}>
+              {starts.map((s) => (
+                <option key={s} value={s}>{fmtHour(s)} - {fmtHour(s + duration)}</option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="label">Nayi fee (₹)</label>
+          <input className="input" type="number" min="0" value={fee} onChange={(e) => setFee(e.target.value)} />
+        </div>
+        <div>
+          <label className="label">Abhi liye (₹)</label>
+          <input className="input" type="number" min="0" placeholder="0" value={extra} onChange={(e) => setExtra(e.target.value)} />
+        </div>
+      </div>
+      <p className="text-xs text-slate-500">
+        Expiry wahi rahegi ({fmtDate(student.expiry_date)}). "Abhi liye" mein jo amount daloge wo payment mein record hoga.
+      </p>
+      <button onClick={confirm} disabled={busy || starts.length === 0} className="btn btn-primary w-full">
+        {busy && <Loader2 size={16} className="animate-spin" />} Shift badlo
+      </button>
+    </div>
+  );
+}
+
+function Occupant({ student, hours, library, onUpdate, setMsg }) {
+  const [busy, setBusy] = useState(false);
+  const [panel, setPanel] = useState(null); // 'renew' | 'shift' | null
 
   const vacate = async () => {
     if (!window.confirm(`${student.name} ko seat se hatana hai?`)) return;
@@ -112,6 +228,8 @@ function Occupant({ student, library, onUpdate, setMsg }) {
       setBusy(false);
     }
   };
+
+  const toggle = (name) => setPanel((p) => (p === name ? null : name));
 
   return (
     <div className="rounded-xl border border-slate-200 p-3">
@@ -130,42 +248,40 @@ function Occupant({ student, library, onUpdate, setMsg }) {
         <p>Expiry: <b>{fmtDate(student.expiry_date)}</b></p>
       </div>
 
-      <div className="mt-3 grid grid-cols-3 gap-2">
+      <div className="mt-3 grid grid-cols-2 gap-2">
         <a href={reminderLink(student, library)} target="_blank" rel="noreferrer" className="btn btn-green px-2 text-xs">
           <MessageCircle size={14} /> Remind
         </a>
-        <button onClick={() => setRenewing((r) => !r)} disabled={busy} className="btn btn-primary px-2 text-xs">
+        <button onClick={() => toggle('renew')} disabled={busy} className="btn btn-primary px-2 text-xs">
           <RefreshCw size={14} /> Renew
+        </button>
+        <button onClick={() => toggle('shift')} disabled={busy} className="btn btn-ghost px-2 text-xs">
+          <ArrowLeftRight size={14} /> Shift badlo
         </button>
         <button onClick={vacate} disabled={busy} className="btn btn-red px-2 text-xs">
           {busy ? <Loader2 size={14} className="animate-spin" /> : <LogOut size={14} />} Vacate
         </button>
       </div>
 
-      {renewing && (
-        <RenewPanel
-          student={student}
-          library={library}
-          onUpdate={onUpdate}
-          onDone={() => setRenewing(false)}
-          setMsg={setMsg}
-        />
+      {panel === 'renew' && (
+        <RenewPanel student={student} library={library} onUpdate={onUpdate} onDone={() => setPanel(null)} setMsg={setMsg} />
+      )}
+      {panel === 'shift' && (
+        <ChangeShiftPanel student={student} hours={hours} library={library} onUpdate={onUpdate} onDone={() => setPanel(null)} setMsg={setMsg} />
       )}
     </div>
   );
 }
 
 function AssignForm({ seat, library, initialDuration, onUpdate, setMsg }) {
-  const monthlyFor = (d) => (library.slot_plans || []).find((p) => p.hours === d)?.monthly_fee || 0;
+  const ctx = (d, m, isNew) => ({
+    hours: d, months: m, isNew, monthly: monthlyFor(library, d), regFee: library.registration_fee,
+  });
 
   const auto = (d, m, isNew) => {
-    const offer = bestOffer(library.offers, d, m);
-    const percent = offer ? offer.percent : 0;
-    const amount = computeFee({
-      monthly: monthlyFor(d), months: m, percent, isNew,
-      regFee: library.registration_fee, regDiscount: library.registration_discount,
-    });
-    return { percent, amount: String(amount) };
+    const idx = bestOfferIndex(library.offers, ctx(d, m, isNew));
+    const offer = idx >= 0 ? library.offers[idx] : null;
+    return { offerIdx: idx, amount: String(priceWith({ ...ctx(d, m, isNew), offer }).total) };
   };
 
   const [f, setF] = useState(() => {
@@ -182,10 +298,12 @@ function AssignForm({ seat, library, initialDuration, onUpdate, setMsg }) {
   const [busy, setBusy] = useState(false);
   const set = (patch) => setF((p) => ({ ...p, ...patch }));
 
-  const planHours = (library.slot_plans || []).map((p) => p.hours);
-  const options = planHours.length ? planHours : [4, 6, 12, 24];
+  const options = planOptions(library);
   const starts = freeStarts(seat.hours, f.duration);
-  const monthly = monthlyFor(f.duration);
+  const monthly = monthlyFor(library, f.duration);
+  const offerOptions = applicableOffers(library.offers, ctx(f.duration, f.months, f.isNew));
+  const chosen = f.offerIdx >= 0 ? library.offers[f.offerIdx] : null;
+  const price = priceWith({ ...ctx(f.duration, f.months, f.isNew), offer: chosen });
 
   const submit = async (e) => {
     e.preventDefault();
@@ -204,8 +322,9 @@ function AssignForm({ seat, library, initialDuration, onUpdate, setMsg }) {
           join_date: f.join_date,
           expiry_date: f.expiry_date,
           plan_months: f.months,
-          discount_percent: Number(f.percent || 0),
-          discount_flat: f.isNew ? Number(library.registration_discount || 0) : 0,
+          offer_label: chosen ? chosen.label : '',
+          discount_percent: chosen && chosen.type === 'percent' ? chosen.value : 0,
+          discount_flat: chosen && chosen.type !== 'percent' ? price.discount : 0,
         },
       });
       onUpdate(res.seat);
@@ -248,9 +367,7 @@ function AssignForm({ seat, library, initialDuration, onUpdate, setMsg }) {
             }}
           >
             {options.map((h) => (
-              <option key={h} value={h} disabled={freeStarts(seat.hours, h).length === 0}>
-                {h} hrs
-              </option>
+              <option key={h} value={h} disabled={freeStarts(seat.hours, h).length === 0}>{h} hrs</option>
             ))}
           </select>
         </div>
@@ -266,36 +383,18 @@ function AssignForm({ seat, library, initialDuration, onUpdate, setMsg }) {
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
-        <div>
-          <label className="label">Kitne mahine</label>
-          <select
-            className="input"
-            value={f.months}
-            onChange={(e) => {
-              const m = Number(e.target.value);
-              set({ months: m, expiry_date: addMonthsInput(f.join_date, m), ...auto(f.duration, m, f.isNew) });
-            }}
-          >
-            {MONTHS.map((m) => <option key={m} value={m}>{m} mahine</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="label">Discount (%)</label>
-          <input
-            className="input" type="number" min="0" max="100" value={f.percent}
-            onChange={(e) => {
-              const percent = e.target.value;
-              set({
-                percent,
-                amount: String(computeFee({
-                  monthly, months: f.months, percent, isNew: f.isNew,
-                  regFee: library.registration_fee, regDiscount: library.registration_discount,
-                })),
-              });
-            }}
-          />
-        </div>
+      <div>
+        <label className="label">Kitne mahine</label>
+        <select
+          className="input"
+          value={f.months}
+          onChange={(e) => {
+            const m = Number(e.target.value);
+            set({ months: m, expiry_date: addMonthsInput(f.join_date, m), ...auto(f.duration, m, f.isNew) });
+          }}
+        >
+          {MONTHS.map((m) => <option key={m} value={m}>{m} mahine</option>)}
+        </select>
       </div>
 
       <label className="flex items-center gap-2 text-sm">
@@ -304,20 +403,31 @@ function AssignForm({ seat, library, initialDuration, onUpdate, setMsg }) {
           onChange={(e) => set({ isNew: e.target.checked, ...auto(f.duration, f.months, e.target.checked) })}
         />
         Naya registration
-        {f.isNew && library.registration_discount > 0 && (
-          <span className="text-xs text-emerald-700">(₹{library.registration_discount} off)</span>
+        {f.isNew && library.registration_fee > 0 && (
+          <span className="text-xs text-slate-500">(+₹{library.registration_fee})</span>
         )}
       </label>
 
+      {offerOptions.length > 0 && (
+        <OfferSelect
+          options={offerOptions}
+          value={f.offerIdx}
+          onChange={(idx) => {
+            const offer = idx >= 0 ? library.offers[idx] : null;
+            set({
+              offerIdx: idx,
+              amount: String(priceWith({ ...ctx(f.duration, f.months, f.isNew), offer }).total),
+            });
+          }}
+        />
+      )}
+
       <div>
         <label className="label">Final Fee (₹)</label>
-        <input
-          className="input" type="number" min="0" value={f.amount}
-          onChange={(e) => set({ amount: e.target.value })} required
-        />
+        <input className="input" type="number" min="0" value={f.amount} onChange={(e) => set({ amount: e.target.value })} required />
         <p className="mt-1 text-xs text-slate-500">
-          {monthly > 0
-            ? `₹${monthly} x ${f.months} mahine - ${f.percent || 0}%${f.isNew ? ' + registration' : ''} (aap badal sakte ho)`
+          {monthly > 0 || chosen?.type === 'fixed'
+            ? `₹${monthly} x ${f.months} mahine${f.isNew && library.registration_fee ? ` + ₹${library.registration_fee} registration` : ''}${price.discount > 0 ? ` | bachat ₹${price.discount}` : ''} (aap badal sakte ho)`
             : 'Settings mein is slot ki monthly fee daalo to fee apne aap bharegi.'}
         </p>
       </div>
@@ -355,9 +465,7 @@ export default function SeatModal({ seat: initial, library, onClose, onChanged }
     onChanged();
   };
 
-  const planHours = (library.slot_plans || []).map((p) => p.hours);
-  const options = planHours.length ? planHours : [4, 6, 12, 24];
-  const firstOk = options.find((h) => freeStarts(seat.hours, h).length > 0);
+  const firstOk = planOptions(library).find((h) => freeStarts(seat.hours, h).length > 0);
   const formKey = seat.hours.map((h) => (h ? 1 : 0)).join('');
 
   return (
@@ -390,7 +498,7 @@ export default function SeatModal({ seat: initial, library, onClose, onChanged }
 
         <div className="space-y-3">
           {seat.students.map((s) => (
-            <Occupant key={s._id} student={s} library={library} onUpdate={onUpdate} setMsg={setMsg} />
+            <Occupant key={s._id} student={s} hours={seat.hours} library={library} onUpdate={onUpdate} setMsg={setMsg} />
           ))}
 
           {seat.is_fully_occupied ? (
@@ -402,14 +510,7 @@ export default function SeatModal({ seat: initial, library, onClose, onChanged }
               {seat.free_hours} ghante khaali hain, lekin kisi plan mein fit nahi hote. Settings mein chhota plan (jaise 2 hrs) add karo.
             </p>
           ) : (
-            <AssignForm
-              key={formKey}
-              seat={seat}
-              library={library}
-              initialDuration={firstOk}
-              onUpdate={onUpdate}
-              setMsg={setMsg}
-            />
+            <AssignForm key={formKey} seat={seat} library={library} initialDuration={firstOk} onUpdate={onUpdate} setMsg={setMsg} />
           )}
         </div>
       </div>
