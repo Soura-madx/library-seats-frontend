@@ -67,6 +67,10 @@ export default function OwnerDashboard() {
     navigate("/login");
   };
 
+    // 2-2 seats ke benches
+  const benches = [];
+  for (let i = 0; i < seats.length; i += 2) benches.push(seats.slice(i, i + 2));
+
   return (
     <div className="mx-auto min-h-screen max-w-3xl pb-10">
       <header className="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-4 py-3">
@@ -180,10 +184,20 @@ export default function OwnerDashboard() {
             Is filter mein koi seat nahi hai.
           </p>
         ) : (
-          <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-5 md:grid-cols-6">
-            {seats.map((seat) => (
-              <SeatBox key={seat._id} seat={seat} filter={filter} onClick={() => setSelected(seat)} />
-            ))}
+                    <div className="rounded-2xl border border-slate-200 bg-slate-100/70 p-3">
+            <div className="mb-3 flex items-center justify-between text-[11px] font-medium text-slate-500">
+              <span className="rounded bg-slate-200 px-2 py-0.5">🚪 Entrance</span>
+              <span>📖 Reading Hall</span>
+            </div>
+            <div className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3 md:grid-cols-4">
+              {benches.map((pair, i) => (
+                <div key={i} className="grid grid-cols-2 gap-2 rounded-xl bg-amber-50 p-2 ring-1 ring-amber-200">
+                  {pair.map((seat) => (
+                    <SeatBox key={seat._id} seat={seat} filter={filter} onClick={() => setSelected(seat)} />
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </main>

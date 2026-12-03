@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Loader2, MessageCircle, Search } from 'lucide-react';
 import { api } from '../api.js';
-import { expiryInfo, fmtDate, reminderLink, statusText } from '../utils.js';
+import { expiryInfo, fmtDate, reminderLink, slotLabel, statusText } from '../utils.js';
 
 const BADGE = {
   active: 'bg-emerald-100 text-emerald-700',
@@ -99,7 +99,7 @@ export default function Students() {
                     <div className="min-w-0">
                       <p className="truncate font-semibold">{s.name}</p>
                       <p className="text-xs text-slate-500">
-                        {s.phone} • Seat {s.seat_number} • {s.shift}
+                        {s.phone} • Seat {s.seat_number} • {slotLabel(s)}
                       </p>
                     </div>
                     {vacated ? (
