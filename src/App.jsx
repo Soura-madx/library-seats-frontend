@@ -5,6 +5,7 @@ import Settings from "./pages/Settings.jsx";
 import AdminDashboard from "./pages/AdminDashboard.jsx";
 import Students from "./pages/Students.jsx";
 import Payments from "./pages/Payments.jsx";
+import Account from './pages/Account.jsx';
 
 function Guard({ role, children }) {
   const token = localStorage.getItem(`${role}_token`);
@@ -19,6 +20,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/account" element={<Guard role="owner"><Account /></Guard>} />
+<Route path="/admin/account" element={<Guard role="admin"><Account admin /></Guard>} />
       <Route path="/admin/login" element={<Login admin />} />
       <Route
         path="/admin"

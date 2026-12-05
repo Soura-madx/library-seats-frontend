@@ -7,6 +7,7 @@ import {
   Users,
   Clock,
   Loader2,
+  UserCog,
   IndianRupee,
 } from "lucide-react";
 import { api } from "../api.js";
@@ -67,7 +68,7 @@ export default function OwnerDashboard() {
     navigate("/login");
   };
 
-    // 2-2 seats ke benches
+  // 2-2 seats ke benches
   const benches = [];
   for (let i = 0; i < seats.length; i += 2) benches.push(seats.slice(i, i + 2));
 
@@ -94,6 +95,13 @@ export default function OwnerDashboard() {
             title="Payments"
           >
             <IndianRupee size={20} />
+          </Link>
+          <Link
+            to="/account"
+            className="rounded-full p-2 hover:bg-slate-100"
+            title="Account"
+          >
+            <UserCog size={20} />
           </Link>
           <Link
             to="/settings"
@@ -184,16 +192,26 @@ export default function OwnerDashboard() {
             Is filter mein koi seat nahi hai.
           </p>
         ) : (
-                    <div className="rounded-2xl border border-slate-200 bg-slate-100/70 p-3">
+          <div className="rounded-2xl border border-slate-200 bg-slate-100/70 p-3">
             <div className="mb-3 flex items-center justify-between text-[11px] font-medium text-slate-500">
-              <span className="rounded bg-slate-200 px-2 py-0.5">🚪 Entrance</span>
+              <span className="rounded bg-slate-200 px-2 py-0.5">
+                🚪 Entrance
+              </span>
               <span>📖 Reading Hall</span>
             </div>
             <div className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3 md:grid-cols-4">
               {benches.map((pair, i) => (
-                <div key={i} className="grid grid-cols-2 gap-2 rounded-xl bg-amber-50 p-2 ring-1 ring-amber-200">
+                <div
+                  key={i}
+                  className="grid grid-cols-2 gap-2 rounded-xl bg-amber-50 p-2 ring-1 ring-amber-200"
+                >
                   {pair.map((seat) => (
-                    <SeatBox key={seat._id} seat={seat} filter={filter} onClick={() => setSelected(seat)} />
+                    <SeatBox
+                      key={seat._id}
+                      seat={seat}
+                      filter={filter}
+                      onClick={() => setSelected(seat)}
+                    />
                   ))}
                 </div>
               ))}
